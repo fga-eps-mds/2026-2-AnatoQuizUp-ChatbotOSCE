@@ -128,6 +128,8 @@ export type ResultadoRubrica = {
   aprovado: boolean;
   // Itens criticos nao cumpridos: o que puxou a nota para o teto, se foi o caso.
   itensCriticosNaoCumpridos: string[];
+  // Regra aplicada neste calculo, para a tela explicar o efeito do item critico.
+  itemCriticoReprova: boolean;
   // true quando checklist e nota global discordam a ponto de o resultado nao ser
   // confiavel — pede revisao humana em vez de fingir um veredito.
   divergente: boolean;
@@ -225,6 +227,7 @@ export function pontuarRubrica(
     // deliberado — ver secao 5.5 da documentacao.
     aprovado: percentual >= configuracao.corteAprovacao && !reprovadoPorCritico,
     itensCriticosNaoCumpridos,
+    itemCriticoReprova: configuracao.itemCriticoReprova,
     divergente: Math.abs(faixa.equivalenteGlobal - notaGlobal) >= DIVERGENCIA_MAXIMA,
   };
 }

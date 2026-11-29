@@ -192,6 +192,18 @@ describe("pontuarRubrica — configuração do caso", () => {
     expect(resultado.nivelChecklist).toBe("bom");
     expect(resultado.aprovado).toBe(true);
     expect(resultado.itensCriticosNaoCumpridos).toEqual(["Item a"]);
+    expect(resultado.itemCriticoReprova).toBe(false);
+  });
+
+  it("leva o comentário do professor para o item do resultado", () => {
+    const [primeiro, ...demais] = casoSimples.rubrica;
+    const { itens } = pontuarRubrica(
+      { ...casoSimples, rubrica: [{ ...primeiro, comentarioFeedback: "Revise" }, ...demais] },
+      comCritico,
+    );
+
+    expect(itens[0].comentarioFeedback).toBe("Revise");
+    expect(itens[1].comentarioFeedback).toBeUndefined();
   });
 
   it("usa os rótulos da escala global do caso", () => {

@@ -6,7 +6,7 @@ import { env } from "@/config/env";
 // fica null e as rotas de simulacao OSCE respondem 503 (IA indisponivel).
 export const geminiClient: AxiosInstance | null = env.GEMINI_API_KEY
   ? axios.create({
-      baseURL: "https://generativelanguage.googleapis.com",
+      baseURL: env.GEMINI_BASE_URL,
       timeout: env.REQUEST_TIMEOUT_MS,
       headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
     })

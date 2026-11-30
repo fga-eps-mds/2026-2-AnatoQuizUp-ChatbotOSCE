@@ -47,7 +47,7 @@ const envSchema = z.object({
   GEMINI_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
   // Endereco da Gemini API. So muda nos testes end-to-end, que apontam para um
   // servidor falso com respostas fixas (Web: docker/gemini-fake).
-  GEMINI_BASE_URL: z.string().url().default("https://generativelanguage.googleapis.com"),
+  GEMINI_BASE_URL: z.url().default("https://generativelanguage.googleapis.com"),
   // Segredo do JWT: precisa bater com o do Usuario-Service, propagado pelo BFF.
   JWT_SECRET_KEY: obrigatoriaComDefaultDeTeste("JWT_SECRET_KEY", "test-secret"),
   // Segredo compartilhado com o BFF: prova que a chamada veio do proxy, nao direto.

@@ -5,6 +5,7 @@ import {
   type CenarioOsce,
 } from "@/shared/constants/cenarios-osce";
 import {
+  CONFIGURACAO_PADRAO,
   pontuarRubrica,
   type JulgamentoExaminador,
   type JulgamentoItem,
@@ -116,6 +117,111 @@ describe("pontuarRubrica — nota global e concordância", () => {
     const resultado = pontuarRubrica(cenario, julgar("competente", { notaGlobal: 1 }));
 
     expect(resultado.divergente).toBe(true);
+  });
+});
+
+describe("pontuarRubrica — configuração do caso", () => {
+  // Quatro itens de peso 1, so o primeiro critico: cada item vale exatos 25%.
+  const casoSimples: CenarioOsce = {
+    ...cenario,
+    rubrica: ["a", "b", "c", "d"].map((id) => ({
+      id,
+      dominio: "Raciocínio clínico",
+      descricao: `Item ${id}`,
+      ancoras: { competente: "Fez" },
+      peso: 1,
+      critico: id === "a",
+    })),
+  };
+
+  // Cumpre os itens citados e deixa o restante como nao realizado.
+  const cumprir = (...cumpridos: string[]): JulgamentoExaminador => ({
+    itens: cumpridos.map((id) => ({ id, nivel: "competente", justificativa: "" })),
+    notaGlobal: 3,
+    justificativaNotaGlobal: "",
+  });
+  const comCritico = cumprir("a", "b", "c");
+  const semCritico = cumprir("b", "c", "d");
+
+  it("usa o padrão quando nenhuma configuração é informada", () => {
+    expect(pontuarRubrica(casoSimples, comCritico)).toEqual(
+      pontuarRubrica(casoSimples, comCritico, CONFIGURACAO_PADRAO),
+    );
+  });
+
+  it.each([
+    [75, true],
+    [76, false],
+  ])("com corte de %i%%, 75%% resulta em aprovado = %s", (corteAprovacao, aprovado) => {
+    const resultado = pontuarRubrica(casoSimples, comCritico, {
+      ...CONFIGURACAO_PADRAO,
+      corteAprovacao,
+    });
+
+    expect(resultado.percentual).toBe(75);
+    expect(resultado.aprovado).toBe(aprovado);
+  });
+
+  it.each([
+    [{ faixaExcelente: 75, faixaBom: 70, faixaSuficiente: 60, faixaLimitrofe: 50 }, "excelente"],
+    [{ faixaExcelente: 90, faixaBom: 80, faixaSuficiente: 60, faixaLimitrofe: 50 }, "suficiente"],
+    [{ faixaExcelente: 95, faixaBom: 90, faixaSuficiente: 80, faixaLimitrofe: 70 }, "limitrofe"],
+    [{ faixaExcelente: 95, faixaBom: 90, faixaSuficiente: 85, faixaLimitrofe: 80 }, "insuficiente"],
+  ])("classifica 75%% pelas faixas do caso (%o)", (faixas, nivel) => {
+    const resultado = pontuarRubrica(casoSimples, comCritico, {
+      ...CONFIGURACAO_PADRAO,
+      ...faixas,
+    });
+
+    expect(resultado.nivelChecklist).toBe(nivel);
+  });
+
+  it("limita a faixa e reprova quando a regra do item crítico está ligada", () => {
+    const resultado = pontuarRubrica(casoSimples, semCritico);
+
+    expect(resultado.nivelChecklist).toBe("limitrofe");
+    expect(resultado.aprovado).toBe(false);
+  });
+
+  it("não penaliza o item crítico quando a regra está desligada, mas continua listando", () => {
+    const resultado = pontuarRubrica(casoSimples, semCritico, {
+      ...CONFIGURACAO_PADRAO,
+      itemCriticoReprova: false,
+    });
+
+    expect(resultado.nivelChecklist).toBe("bom");
+    expect(resultado.aprovado).toBe(true);
+    expect(resultado.itensCriticosNaoCumpridos).toEqual(["Item a"]);
+    expect(resultado.itemCriticoReprova).toBe(false);
+  });
+
+  it("leva o comentário do professor para o item do resultado", () => {
+    const [primeiro, ...demais] = casoSimples.rubrica;
+    const { itens } = pontuarRubrica(
+      { ...casoSimples, rubrica: [{ ...primeiro, comentarioFeedback: "Revise" }, ...demais] },
+      comCritico,
+    );
+
+    expect(itens[0].comentarioFeedback).toBe("Revise");
+    expect(itens[1].comentarioFeedback).toBeUndefined();
+  });
+
+  it("usa os rótulos da escala global do caso", () => {
+    const resultado = pontuarRubrica(casoSimples, comCritico, {
+      ...CONFIGURACAO_PADRAO,
+      escalaGlobal: ["Zero", "Um", "Dois", "Três", "Quatro"],
+    });
+
+    expect(resultado.rotuloNotaGlobal).toBe("Três");
+  });
+
+  it("usa os rótulos padrão quando a escala do caso é nula", () => {
+    const resultado = pontuarRubrica(casoSimples, comCritico, {
+      ...CONFIGURACAO_PADRAO,
+      escalaGlobal: null,
+    });
+
+    expect(resultado.rotuloNotaGlobal).toBe(NOTAS_GLOBAIS[3].rotulo);
   });
 });
 

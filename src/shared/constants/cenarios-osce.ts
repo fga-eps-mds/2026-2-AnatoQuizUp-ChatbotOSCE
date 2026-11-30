@@ -54,6 +54,9 @@ export type ItemRubrica = {
   // Item critico: falhar nele limita a nota global a "limitrofe", por melhor que
   // seja o resto do desempenho.
   critico?: boolean;
+  // Comentario do professor sobre o item, mostrado ao aluno no resultado (US27). Nao
+  // vai para o prompt: nao interfere no julgamento da IA.
+  comentarioFeedback?: string;
 };
 
 // Cenario que o aluno le antes de abrir o chat, como a "porta da estacao" de um OSCE

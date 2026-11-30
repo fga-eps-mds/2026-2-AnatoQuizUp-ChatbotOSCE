@@ -20,8 +20,34 @@ import {
   type NivelDesempenho,
 } from "@/shared/constants/cenarios-osce";
 
-// Faixas do checklist, da maior para a menor. O `equivalenteGlobal` alinha cada faixa
-// a um ponto da escala global (0-4), que e o que torna as duas medidas comparaveis.
+export type NivelChecklist = "excelente" | "bom" | "suficiente" | "limitrofe" | "insuficiente";
+
+// Regras de nota de um caso, com os mesmos nomes de campo salvos no Quiz-Service
+// (US27). Percentuais vao de 0 a 100.
+export type ConfiguracaoAvaliacao = {
+  faixaExcelente: number;
+  faixaBom: number;
+  faixaSuficiente: number;
+  faixaLimitrofe: number;
+  corteAprovacao: number;
+  // Quando true, item critico nao cumprido limita a faixa ao teto e reprova.
+  itemCriticoReprova: boolean;
+  // Rotulos da escala global, na ordem de 0 a 4; ausente ou nulo usa o padrao.
+  escalaGlobal?: string[] | null;
+};
+
+// Usada quando o caso nao tem configuracao propria. O corte e criterial e provisorio:
+// NAO e derivado de borderline regression (ver a nota de limitacao no topo e a secao
+// 5.6 da documentacao).
+export const CONFIGURACAO_PADRAO: ConfiguracaoAvaliacao = {
+  faixaExcelente: 90,
+  faixaBom: 75,
+  faixaSuficiente: 60,
+  faixaLimitrofe: 50,
+  corteAprovacao: 60,
+  itemCriticoReprova: true,
+};
+
 const FAIXA_INSUFICIENTE = {
   minimo: 0,
   nivel: "insuficiente",
@@ -29,19 +55,31 @@ const FAIXA_INSUFICIENTE = {
   equivalenteGlobal: 0,
 } as const;
 
-const FAIXAS = [
-  { minimo: 90, nivel: "excelente", rotulo: "Excelente", equivalenteGlobal: 4 },
-  { minimo: 75, nivel: "bom", rotulo: "Bom", equivalenteGlobal: 3 },
-  { minimo: 60, nivel: "suficiente", rotulo: "Suficiente", equivalenteGlobal: 2 },
-  { minimo: 50, nivel: "limitrofe", rotulo: "Limítrofe", equivalenteGlobal: 1 },
-  FAIXA_INSUFICIENTE,
-] as const;
-
-export type NivelChecklist = (typeof FAIXAS)[number]["nivel"];
-
-// Corte criterial provisorio do checklist. NAO e derivado de borderline regression:
-// ver a nota de limitacao no topo e a secao 5.6 da documentacao.
-export const PERCENTUAL_APROVACAO = 60;
+// Faixas do checklist, da maior para a menor. O `equivalenteGlobal` alinha cada faixa
+// a um ponto da escala global (0-4), que e o que torna as duas medidas comparaveis.
+const montarFaixas = (configuracao: ConfiguracaoAvaliacao) =>
+  [
+    {
+      minimo: configuracao.faixaExcelente,
+      nivel: "excelente",
+      rotulo: "Excelente",
+      equivalenteGlobal: 4,
+    },
+    { minimo: configuracao.faixaBom, nivel: "bom", rotulo: "Bom", equivalenteGlobal: 3 },
+    {
+      minimo: configuracao.faixaSuficiente,
+      nivel: "suficiente",
+      rotulo: "Suficiente",
+      equivalenteGlobal: 2,
+    },
+    {
+      minimo: configuracao.faixaLimitrofe,
+      nivel: "limitrofe",
+      rotulo: "Limítrofe",
+      equivalenteGlobal: 1,
+    },
+    FAIXA_INSUFICIENTE,
+  ] as const;
 
 // Nota de checklist maxima de quem falhou em um item critico (o "borderline fail" de
 // Amin et al. 2006, p. 60; o "red flag" dos OSCEs regulatorios).
@@ -90,6 +128,8 @@ export type ResultadoRubrica = {
   aprovado: boolean;
   // Itens criticos nao cumpridos: o que puxou a nota para o teto, se foi o caso.
   itensCriticosNaoCumpridos: string[];
+  // Regra aplicada neste calculo, para a tela explicar o efeito do item critico.
+  itemCriticoReprova: boolean;
   // true quando checklist e nota global discordam a ponto de o resultado nao ser
   // confiavel — pede revisao humana em vez de fingir um veredito.
   divergente: boolean;
@@ -116,11 +156,13 @@ function pontosDoItem(item: ItemRubrica, nivel: NivelDesempenho): number {
  *
  * @param cenario Cenario cuja rubrica define itens, pesos e itens criticos.
  * @param julgamento Checklist item a item e nota global devolvidos pela IA.
+ * @param configuracao Regras de nota do caso; sem ela, vale CONFIGURACAO_PADRAO.
  * @returns Itens pontuados, totais, nota global, veredito e sinal de divergencia.
  */
 export function pontuarRubrica(
   cenario: CenarioOsce,
   julgamento: JulgamentoExaminador,
+  configuracao: ConfiguracaoAvaliacao = CONFIGURACAO_PADRAO,
 ): ResultadoRubrica {
   const porId = new Map(julgamento.itens.map((item) => [item.id, item]));
 
@@ -148,14 +190,18 @@ export function pontuarRubrica(
 
   // A ultima faixa comeca em 0, entao o find sempre acha; o fallback existe so para
   // o tipo nao sair opcional daqui.
+  const faixas = montarFaixas(configuracao);
   const faixaPorPercentual =
-    FAIXAS.find((faixa) => percentual >= faixa.minimo) ?? FAIXA_INSUFICIENTE;
-  const indiceTeto = FAIXAS.findIndex((faixa) => faixa.nivel === TETO_CRITICO);
+    faixas.find((faixa) => percentual >= faixa.minimo) ?? FAIXA_INSUFICIENTE;
+  const indiceTeto = faixas.findIndex((faixa) => faixa.nivel === TETO_CRITICO);
+
+  const reprovadoPorCritico =
+    configuracao.itemCriticoReprova && itensCriticosNaoCumpridos.length > 0;
 
   // Item critico falhado rebaixa ao teto, mas nunca eleva uma nota ja pior que ele.
   const faixa =
-    itensCriticosNaoCumpridos.length > 0 && FAIXAS.indexOf(faixaPorPercentual) < indiceTeto
-      ? FAIXAS[indiceTeto]
+    reprovadoPorCritico && faixas.indexOf(faixaPorPercentual) < indiceTeto
+      ? faixas[indiceTeto]
       : faixaPorPercentual;
 
   const notaGlobal = Math.min(
@@ -172,15 +218,16 @@ export function pontuarRubrica(
     nivelChecklist: faixa.nivel,
     rotuloChecklist: faixa.rotulo,
     notaGlobal,
-    rotuloNotaGlobal: descritorGlobal.rotulo,
+    rotuloNotaGlobal: configuracao.escalaGlobal?.[notaGlobal] ?? descritorGlobal.rotulo,
     ancoraNotaGlobal: descritorGlobal.ancora,
     justificativaNotaGlobal: julgamento.justificativaNotaGlobal,
     // O veredito sai do checklist, nao da nota global: num juiz-LLM o checklist e a
     // medida auditavel (cada item traz a evidencia citada), enquanto a nota global e
     // uma impressao sem rastro. E o inverso do que vale para examinador humano, e e
     // deliberado — ver secao 5.5 da documentacao.
-    aprovado: percentual >= PERCENTUAL_APROVACAO && itensCriticosNaoCumpridos.length === 0,
+    aprovado: percentual >= configuracao.corteAprovacao && !reprovadoPorCritico,
     itensCriticosNaoCumpridos,
+    itemCriticoReprova: configuracao.itemCriticoReprova,
     divergente: Math.abs(faixa.equivalenteGlobal - notaGlobal) >= DIVERGENCIA_MAXIMA,
   };
 }
